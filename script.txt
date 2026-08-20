@@ -1,0 +1,2119 @@
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local TeleportService = game:GetService("TeleportService")
+local UserInputService = game:GetService("UserInputService")
+local Stats = game:GetService("Stats")
+local VirtualUser = game:GetService("VirtualUser")
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local is_mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+local Window = Rayfield:CreateWindow({
+    Name = "VORTEX",
+    Icon = "orbit",
+    LoadingTitle = "VORTEX",
+    LoadingSubtitle = "Control Beyond Limits",
+    ShowText = "VORTEX",
+    Theme = "Default",
+    ToggleUIKeybind = "K",
+    ConfigurationSaving = {
+        Enabled = false
+    },
+    Discord = {
+        Enabled = false
+    },
+    KeySystem = false
+})
+
+local MainTab = Window:CreateTab("Main", "home")
+local VisualsTab = Window:CreateTab("Visuals", "eye")
+local TeleportTab = Window:CreateTab("Teleport", "map-pin")
+local ServerTab = Window:CreateTab("Server", "server")
+local CharacterTab = Window:CreateTab("Character", "user")
+local UtilityTab = Window:CreateTab("Utility", "wrench")
+local SettingsTab = Window:CreateTab("Settings", "settings")
+
+local function get_character()
+    return LocalPlayer.Character
+end
+
+local function get_humanoid()
+    local character = get_character()
+    return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function get_root()
+    local character = get_character()
+    return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+local function notify(title, content, duration)
+    Rayfield:Notify({
+        Title = title,
+        Content = content,
+        Duration = duration or 3
+    })
+end
+
+local animated_text = {}
+local animation_running = true
+
+local function is_text_object(object)
+    return object:IsA("TextLabel")
+        or object:IsA("TextButton")
+        or object:IsA("TextBox")
+end
+
+local function get_highlight_color(color)
+    return color:Lerp(Color3.new(1, 1, 1), 0.3)
+end
+
+local function animate_text(object)
+    if not object or not object.Parent then
+        return
+    end
+
+    if not is_text_object(object) then
+        return
+    end
+
+    if animated_text[object] then
+        return
+    end
+
+    animated_text[object] = true
+
+    task.spawn(function()
+        local original_color = object.TextColor3
+        local highlight_color = get_highlight_color(original_color)
+
+        while animation_running and object.Parent do
+            local fade_in = TweenService:Create(
+                object,
+                TweenInfo.new(
+                    0.65,
+                    Enum.EasingStyle.Sine,
+                    Enum.EasingDirection.InOut
+                ),
+                {
+                    TextColor3 = highlight_color,
+                    TextTransparency = 0
+                }
+            )
+
+            fade_in:Play()
+            fade_in.Completed:Wait()
+
+            if not animation_running or not object.Parent then
+                break
+            end
+
+            local fade_out = TweenService:Create(
+                object,
+                TweenInfo.new(
+                    0.65,
+                    Enum.EasingStyle.Sine,
+                    Enum.EasingDirection.InOut
+                ),
+                {
+                    TextColor3 = original_color,
+                    TextTransparency = 0.08
+                }
+            )
+
+            fade_out:Play()
+            fade_out.Completed:Wait()
+
+            task.wait(0.05)
+        end
+
+        if object.Parent then
+            object.TextColor3 = original_color
+            object.TextTransparency = 0
+        end
+
+        animated_text[object] = nil
+    end)
+end
+
+local function scan_text_objects()
+    for _, object in ipairs(PlayerGui:GetDescendants()) do
+        if is_text_object(object) then
+            animate_text(object)
+        end
+    end
+end
+
+local text_added_connection = PlayerGui.DescendantAdded:Connect(function(object)
+    task.defer(function()
+        if is_text_object(object) then
+            animate_text(object)
+        end
+    end)
+end)
+
+scan_text_objects()
+
+local walk_speed = 16
+local jump_power = 50
+local sprint_speed = 50
+local infinite_jump = false
+local noclip = false
+local sprint_enabled = false
+local anti_afk = false
+
+local original_gravity = workspace.Gravity
+
+local function apply_movement()
+    local humanoid = get_humanoid()
+
+    if not humanoid then
+        return
+    end
+
+    humanoid.WalkSpeed = sprint_enabled and sprint_speed or walk_speed
+    humanoid.UseJumpPower = true
+    humanoid.JumpPower = jump_power
+end
+
+MainTab:CreateSection("VORTEX")
+MainTab:CreateSection("Player")
+
+MainTab:CreateSlider({
+    Name = "WalkSpeed",
+    Range = {16, 150},
+    Increment = 1,
+    Suffix = " Speed",
+    CurrentValue = 16,
+    Flag = "WalkSpeed",
+    Callback = function(value)
+        walk_speed = value
+        apply_movement()
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "JumpPower",
+    Range = {50, 200},
+    Increment = 1,
+    Suffix = " Power",
+    CurrentValue = 50,
+    Flag = "JumpPower",
+    Callback = function(value)
+        jump_power = value
+        apply_movement()
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "Sprint Speed",
+    Range = {20, 250},
+    Increment = 5,
+    Suffix = " Speed",
+    CurrentValue = 50,
+    Flag = "SprintSpeed",
+    Callback = function(value)
+        sprint_speed = value
+        apply_movement()
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "FOV",
+    Range = {40, 120},
+    Increment = 1,
+    Suffix = "°",
+    CurrentValue = 70,
+    Flag = "FOV",
+    Callback = function(value)
+        local camera = workspace.CurrentCamera
+
+        if camera then
+            camera.FieldOfView = value
+        end
+    end
+})
+
+MainTab:CreateToggle({
+    Name = "Sprint",
+    CurrentValue = false,
+    Flag = "Sprint",
+    Callback = function(value)
+        sprint_enabled = value
+        apply_movement()
+    end
+})
+
+MainTab:CreateButton({
+    Name = "Reset Character",
+    Callback = function()
+        local humanoid = get_humanoid()
+
+        if humanoid then
+            humanoid.Health = 0
+        end
+    end
+})
+
+MainTab:CreateSection("Movement")
+
+MainTab:CreateToggle({
+    Name = "Infinite Jump",
+    CurrentValue = false,
+    Flag = "InfiniteJump",
+    Callback = function(value)
+        infinite_jump = value
+    end
+})
+
+UserInputService.JumpRequest:Connect(function()
+    if infinite_jump then
+        local humanoid = get_humanoid()
+
+        if humanoid then
+            humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end
+end)
+
+MainTab:CreateToggle({
+    Name = "Noclip",
+    CurrentValue = false,
+    Flag = "Noclip",
+    Callback = function(value)
+        noclip = value
+    end
+})
+
+local fly_enabled = false
+local fly_speed = 70
+local fly_attachment
+local fly_velocity
+local fly_orientation
+local fly_up = false
+local fly_down = false
+
+local function destroy_fly_objects()
+    if fly_velocity then
+        fly_velocity:Destroy()
+        fly_velocity = nil
+    end
+
+    if fly_orientation then
+        fly_orientation:Destroy()
+        fly_orientation = nil
+    end
+
+    if fly_attachment then
+        fly_attachment:Destroy()
+        fly_attachment = nil
+    end
+end
+
+local function stop_fly()
+    fly_enabled = false
+    fly_up = false
+    fly_down = false
+
+    destroy_fly_objects()
+
+    local root = get_root()
+
+    if root then
+        root.AssemblyLinearVelocity = Vector3.zero
+    end
+end
+
+local function start_fly()
+    destroy_fly_objects()
+
+    local root = get_root()
+
+    if not root then
+        return
+    end
+
+    fly_enabled = true
+
+    fly_attachment = Instance.new("Attachment")
+    fly_attachment.Name = "VORTEXFlyAttachment"
+    fly_attachment.Parent = root
+
+    fly_velocity = Instance.new("LinearVelocity")
+    fly_velocity.Name = "VORTEXFlyVelocity"
+    fly_velocity.Attachment0 = fly_attachment
+    fly_velocity.RelativeTo = Enum.ActuatorRelativeTo.World
+    fly_velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+    fly_velocity.ForceLimitsEnabled = false
+    fly_velocity.VectorVelocity = Vector3.zero
+    fly_velocity.Parent = root
+
+    fly_orientation = Instance.new("AlignOrientation")
+    fly_orientation.Name = "VORTEXFlyOrientation"
+    fly_orientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
+    fly_orientation.Attachment0 = fly_attachment
+    fly_orientation.RigidityEnabled = false
+    fly_orientation.Responsiveness = 25
+    fly_orientation.MaxAngularVelocity = math.huge
+    fly_orientation.MaxTorque = math.huge
+    fly_orientation.Parent = root
+end
+
+local function get_fly_direction()
+    local camera = workspace.CurrentCamera
+    local humanoid = get_humanoid()
+
+    if not camera or not humanoid then
+        return Vector3.zero
+    end
+
+    local move_direction = humanoid.MoveDirection
+    local camera_forward = camera.CFrame.LookVector
+    local camera_right = camera.CFrame.RightVector
+
+    local forward = Vector3.new(
+        camera_forward.X,
+        0,
+        camera_forward.Z
+    )
+
+    local right = Vector3.new(
+        camera_right.X,
+        0,
+        camera_right.Z
+    )
+
+    if forward.Magnitude > 0 then
+        forward = forward.Unit
+    end
+
+    if right.Magnitude > 0 then
+        right = right.Unit
+    end
+
+    local direction = Vector3.zero
+
+    if move_direction.Magnitude > 0 then
+        local forward_amount = move_direction:Dot(forward)
+        local right_amount = move_direction:Dot(right)
+
+        direction =
+            forward * forward_amount +
+            right * right_amount
+    end
+
+    if fly_up then
+        direction += Vector3.new(0, 1, 0)
+    end
+
+    if fly_down then
+        direction -= Vector3.new(0, 1, 0)
+    end
+
+    if direction.Magnitude > 1 then
+        direction = direction.Unit
+    end
+
+    return direction
+end
+
+MainTab:CreateToggle({
+    Name = "Fly",
+    CurrentValue = false,
+    Flag = "VortexFly",
+    Callback = function(value)
+        if value then
+            start_fly()
+        else
+            stop_fly()
+        end
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "Fly Speed",
+    Range = {10, 250},
+    Increment = 5,
+    Suffix = " Speed",
+    CurrentValue = 70,
+    Flag = "VortexFlySpeed",
+    Callback = function(value)
+        fly_speed = value
+    end
+})
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then
+        return
+    end
+
+    if input.KeyCode == Enum.KeyCode.Space then
+        fly_up = true
+    elseif input.KeyCode == Enum.KeyCode.LeftControl
+        or input.KeyCode == Enum.KeyCode.LeftShift then
+        fly_down = true
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.Space then
+        fly_up = false
+    elseif input.KeyCode == Enum.KeyCode.LeftControl
+        or input.KeyCode == Enum.KeyCode.LeftShift then
+        fly_down = false
+    end
+end)
+
+local mobile_gui
+
+local function create_mobile_controls()
+    if not is_mobile then
+        return
+    end
+
+    if mobile_gui then
+        mobile_gui:Destroy()
+    end
+
+    mobile_gui = Instance.new("ScreenGui")
+    mobile_gui.Name = "VORTEXMobileControls"
+    mobile_gui.ResetOnSpawn = false
+    mobile_gui.IgnoreGuiInset = true
+    mobile_gui.Enabled = false
+    mobile_gui.Parent = PlayerGui
+
+    local function create_button(name, text, position)
+        local button = Instance.new("TextButton")
+        button.Name = name
+        button.AnchorPoint = Vector2.new(0.5, 0.5)
+        button.Position = position
+        button.Size = UDim2.fromOffset(78, 55)
+        button.BackgroundTransparency = 0.2
+        button.BorderSizePixel = 0
+        button.Text = text
+        button.TextScaled = true
+        button.TextColor3 = Color3.new(1, 1, 1)
+        button.Parent = mobile_gui
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 12)
+        corner.Parent = button
+
+        return button
+    end
+
+    local up_button = create_button(
+        "Up",
+        "UP",
+        UDim2.new(1, -105, 1, -215)
+    )
+
+    local down_button = create_button(
+        "Down",
+        "DOWN",
+        UDim2.new(1, -105, 1, -145)
+    )
+
+    up_button.MouseButton1Down:Connect(function()
+        fly_up = true
+    end)
+
+    up_button.MouseButton1Up:Connect(function()
+        fly_up = false
+    end)
+
+    up_button.MouseLeave:Connect(function()
+        fly_up = false
+    end)
+
+    down_button.MouseButton1Down:Connect(function()
+        fly_down = true
+    end)
+
+    down_button.MouseButton1Up:Connect(function()
+        fly_down = false
+    end)
+
+    down_button.MouseLeave:Connect(function()
+        fly_down = false
+    end)
+end
+
+create_mobile_controls()
+
+local function set_mobile_controls_visible(value)
+    if mobile_gui then
+        mobile_gui.Enabled = value
+    end
+end
+
+RunService.Stepped:Connect(function()
+    local character = get_character()
+
+    if not character then
+        return
+    end
+
+    for _, object in ipairs(character:GetDescendants()) do
+        if object:IsA("BasePart") then
+            object.CanCollide = not noclip
+        end
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    if not fly_enabled then
+        set_mobile_controls_visible(false)
+        return
+    end
+
+    set_mobile_controls_visible(true)
+
+    if not fly_velocity or not fly_orientation then
+        return
+    end
+
+    local root = get_root()
+    local camera = workspace.CurrentCamera
+
+    if not root or not camera then
+        return
+    end
+
+    local direction = get_fly_direction()
+
+    fly_velocity.VectorVelocity = direction * fly_speed
+
+    local look_direction = camera.CFrame.LookVector
+
+    local flat_look = Vector3.new(
+        look_direction.X,
+        0,
+        look_direction.Z
+    )
+
+    if flat_look.Magnitude > 0.001 then
+        flat_look = flat_look.Unit
+
+        fly_orientation.CFrame = CFrame.lookAt(
+            root.Position,
+            root.Position + flat_look
+        )
+    end
+end)
+
+VisualsTab:CreateSection("ESP")
+
+local esp_enabled = false
+local esp_health = false
+local esp_distance = false
+local esp_tracers = false
+local esp_objects = {}
+
+local function remove_esp(player)
+    local objects = esp_objects[player]
+
+    if objects then
+        for _, object in ipairs(objects) do
+            if object and object.Parent then
+                object:Destroy()
+            end
+        end
+
+        esp_objects[player] = nil
+    end
+end
+
+local function create_esp(player)
+    if player == LocalPlayer or not esp_enabled then
+        return
+    end
+
+    local character = player.Character
+
+    if not character then
+        return
+    end
+
+    remove_esp(player)
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "VORTEXESP"
+    highlight.Adornee = character
+    highlight.FillTransparency = 0.65
+    highlight.OutlineTransparency = 0
+    highlight.Parent = character
+
+    local head = character:FindFirstChild("Head")
+    local billboard
+
+    if head then
+        billboard = Instance.new("BillboardGui")
+        billboard.Name = "VORTEXName"
+        billboard.Adornee = head
+        billboard.Size = UDim2.fromOffset(250, 90)
+        billboard.StudsOffset = Vector3.new(0, 3, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Parent = character
+
+        local label = Instance.new("TextLabel")
+        label.Name = "Info"
+        label.BackgroundTransparency = 1
+        label.Size = UDim2.fromScale(1, 1)
+        label.Text = player.DisplayName
+        label.TextSize = 14
+        label.TextStrokeTransparency = 0
+        label.TextColor3 = Color3.new(1, 1, 1)
+        label.Parent = billboard
+    end
+
+    local tracer
+
+    if esp_tracers then
+        tracer = Instance.new("Beam")
+        tracer.Name = "VORTEXTracer"
+        tracer.FaceCamera = true
+        tracer.Width0 = 0.05
+        tracer.Width1 = 0.05
+        tracer.Color = ColorSequence.new(Color3.new(1, 1, 1))
+        tracer.Parent = character
+
+        local root = character:FindFirstChild("HumanoidRootPart")
+
+        if root then
+            local attachment = Instance.new("Attachment")
+            attachment.Name = "VORTEXTracerAttachment"
+            attachment.Parent = root
+            tracer.Attachment0 = attachment
+        end
+    end
+
+    esp_objects[player] = {
+        highlight,
+        billboard,
+        tracer
+    }
+end
+
+local function update_esp()
+    for player, objects in pairs(esp_objects) do
+        if not player.Parent then
+            remove_esp(player)
+            continue
+        end
+
+        local character = player.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        local local_root = get_root()
+
+        if objects[2] and objects[2]:FindFirstChild("Info") then
+            local text = player.DisplayName
+
+            if esp_health and humanoid then
+                text = text .. "\nHP: " ..
+                    math.floor(humanoid.Health) ..
+                    "/" ..
+                    math.floor(humanoid.MaxHealth)
+            end
+
+            if esp_distance and local_root and root then
+                local distance = math.floor(
+                    (local_root.Position - root.Position).Magnitude
+                )
+
+                text = text .. "\n" .. distance .. " studs"
+            end
+
+            objects[2].Info.Text = text
+        end
+    end
+end
+
+VisualsTab:CreateToggle({
+    Name = "ESP",
+    CurrentValue = false,
+    Flag = "ESP",
+    Callback = function(value)
+        esp_enabled = value
+
+        if value then
+            for _, player in ipairs(Players:GetPlayers()) do
+                create_esp(player)
+            end
+        else
+            for player in pairs(esp_objects) do
+                remove_esp(player)
+            end
+        end
+    end
+})
+
+VisualsTab:CreateToggle({
+    Name = "Health ESP",
+    CurrentValue = false,
+    Flag = "HealthESP",
+    Callback = function(value)
+        esp_health = value
+    end
+})
+
+VisualsTab:CreateToggle({
+    Name = "Distance ESP",
+    CurrentValue = false,
+    Flag = "DistanceESP",
+    Callback = function(value)
+        esp_distance = value
+    end
+})
+
+VisualsTab:CreateToggle({
+    Name = "Tracer ESP",
+    CurrentValue = false,
+    Flag = "TracerESP",
+    Callback = function(value)
+        esp_tracers = value
+
+        if esp_enabled then
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player ~= LocalPlayer then
+                    create_esp(player)
+                end
+            end
+        end
+    end
+})
+
+VisualsTab:CreateSection("Aimbot")
+
+local aimbot_enabled = false
+local aimbot_team_check = true
+local aimbot_wall_check = true
+local aimbot_fov_enabled = true
+local aimbot_fov = 180
+local aimbot_smoothing = 0.18
+local aimbot_max_distance = 1000
+local aimbot_target_part = "Head"
+local aimbot_target
+local aimbot_fov_gui
+
+local aimbot_parts = {
+    "Head",
+    "HumanoidRootPart",
+    "UpperTorso",
+    "Torso"
+}
+
+local function create_aimbot_fov()
+    if aimbot_fov_gui then
+        aimbot_fov_gui:Destroy()
+    end
+
+    aimbot_fov_gui = Instance.new("ScreenGui")
+    aimbot_fov_gui.Name = "VORTEXAimbotFOV"
+    aimbot_fov_gui.ResetOnSpawn = false
+    aimbot_fov_gui.IgnoreGuiInset = true
+    aimbot_fov_gui.Parent = PlayerGui
+
+    local circle = Instance.new("Frame")
+    circle.Name = "Circle"
+    circle.AnchorPoint = Vector2.new(0.5, 0.5)
+    circle.Position = UDim2.fromScale(0.5, 0.5)
+    circle.Size = UDim2.fromOffset(
+        aimbot_fov * 2,
+        aimbot_fov * 2
+    )
+    circle.BackgroundTransparency = 1
+    circle.BorderSizePixel = 0
+    circle.Visible = aimbot_fov_enabled
+    circle.Parent = aimbot_fov_gui
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 2
+    stroke.Transparency = 0.15
+    stroke.Parent = circle
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = circle
+end
+
+local function update_aimbot_fov()
+    if not aimbot_fov_gui then
+        return
+    end
+
+    local circle = aimbot_fov_gui:FindFirstChild("Circle")
+
+    if not circle then
+        return
+    end
+
+    circle.Size = UDim2.fromOffset(
+        aimbot_fov * 2,
+        aimbot_fov * 2
+    )
+
+    circle.Visible = aimbot_fov_enabled
+end
+
+local function is_alive(player)
+    if not player or player == LocalPlayer then
+        return false
+    end
+
+    local character = player.Character
+
+    if not character then
+        return false
+    end
+
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+
+    return humanoid and humanoid.Health > 0
+end
+
+local function passes_team_check(player)
+    if not aimbot_team_check then
+        return true
+    end
+
+    if not LocalPlayer.Team or not player.Team then
+        return true
+    end
+
+    return LocalPlayer.Team ~= player.Team
+end
+
+local function get_aim_part(player)
+    if not player.Character then
+        return nil
+    end
+
+    local part = player.Character:FindFirstChild(
+        aimbot_target_part
+    )
+
+    if part and part:IsA("BasePart") then
+        return part
+    end
+
+    local head = player.Character:FindFirstChild("Head")
+
+    if head and head:IsA("BasePart") then
+        return head
+    end
+
+    local root = player.Character:FindFirstChild(
+        "HumanoidRootPart"
+    )
+
+    if root and root:IsA("BasePart") then
+        return root
+    end
+
+    return nil
+end
+
+local function has_line_of_sight(part)
+    if not aimbot_wall_check then
+        return true
+    end
+
+    local camera = workspace.CurrentCamera
+
+    if not camera or not part then
+        return false
+    end
+
+    local origin = camera.CFrame.Position
+    local direction = part.Position - origin
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {
+        LocalPlayer.Character
+    }
+    params.IgnoreWater = true
+
+    local result = workspace:Raycast(
+        origin,
+        direction,
+        params
+    )
+
+    if not result then
+        return true
+    end
+
+    return result.Instance:IsDescendantOf(part.Parent)
+end
+
+local function get_target()
+    local camera = workspace.CurrentCamera
+
+    if not camera then
+        return nil
+    end
+
+    local viewport = camera.ViewportSize
+    local center = Vector2.new(
+        viewport.X / 2,
+        viewport.Y / 2
+    )
+
+    local closest_player
+    local closest_distance = aimbot_fov
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if is_alive(player)
+            and passes_team_check(player) then
+
+            local part = get_aim_part(player)
+
+            if part then
+                local world_distance = (
+                    camera.CFrame.Position -
+                    part.Position
+                ).Magnitude
+
+                if world_distance <= aimbot_max_distance then
+                    local screen_position, visible =
+                        camera:WorldToViewportPoint(part.Position)
+
+                    if visible and screen_position.Z > 0 then
+                        local screen_distance = (
+                            Vector2.new(
+                                screen_position.X,
+                                screen_position.Y
+                            ) - center
+                        ).Magnitude
+
+                        if screen_distance <= closest_distance
+                            and has_line_of_sight(part) then
+
+                            closest_distance = screen_distance
+                            closest_player = player
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return closest_player
+end
+
+local function aim_at_target(player)
+    local camera = workspace.CurrentCamera
+
+    if not camera or not player then
+        return
+    end
+
+    local part = get_aim_part(player)
+
+    if not part then
+        return
+    end
+
+    local camera_position = camera.CFrame.Position
+    local target_position = part.Position
+
+    local target_cframe = CFrame.lookAt(
+        camera_position,
+        target_position
+    )
+
+    local smoothing = math.clamp(
+        aimbot_smoothing,
+        0.01,
+        1
+    )
+
+    camera.CFrame = camera.CFrame:Lerp(
+        target_cframe,
+        smoothing
+    )
+end
+
+VisualsTab:CreateToggle({
+    Name = "Aimbot",
+    CurrentValue = false,
+    Flag = "Aimbot",
+    Callback = function(value)
+        aimbot_enabled = value
+        aimbot_target = nil
+
+        if value then
+            create_aimbot_fov()
+        elseif aimbot_fov_gui then
+            aimbot_fov_gui:Destroy()
+            aimbot_fov_gui = nil
+        end
+    end
+})
+
+VisualsTab:CreateToggle({
+    Name = "Aimbot FOV",
+    CurrentValue = true,
+    Flag = "AimbotFOV",
+    Callback = function(value)
+        aimbot_fov_enabled = value
+        update_aimbot_fov()
+    end
+})
+
+VisualsTab:CreateToggle({
+    Name = "Team Check",
+    CurrentValue = true,
+    Flag = "AimbotTeamCheck",
+    Callback = function(value)
+        aimbot_team_check = value
+    end
+})
+
+VisualsTab:CreateToggle({
+    Name = "Wall Check",
+    CurrentValue = true,
+    Flag = "AimbotWallCheck",
+    Callback = function(value)
+        aimbot_wall_check = value
+    end
+})
+
+VisualsTab:CreateSlider({
+    Name = "Aimbot FOV",
+    Range = {25, 500},
+    Increment = 5,
+    Suffix = " px",
+    CurrentValue = 180,
+    Flag = "AimbotFOVSize",
+    Callback = function(value)
+        aimbot_fov = value
+        update_aimbot_fov()
+    end
+})
+
+VisualsTab:CreateSlider({
+    Name = "Aim Smoothing",
+    Range = {1, 100},
+    Increment = 1,
+    Suffix = "%",
+    CurrentValue = 18,
+    Flag = "AimbotSmoothing",
+    Callback = function(value)
+        aimbot_smoothing = value / 100
+    end
+})
+
+VisualsTab:CreateSlider({
+    Name = "Max Distance",
+    Range = {50, 5000},
+    Increment = 50,
+    Suffix = " studs",
+    CurrentValue = 1000,
+    Flag = "AimbotDistance",
+    Callback = function(value)
+        aimbot_max_distance = value
+    end
+})
+
+VisualsTab:CreateDropdown({
+    Name = "Target Part",
+    Options = aimbot_parts,
+    CurrentOption = {"Head"},
+    MultipleOptions = false,
+    Flag = "AimbotTargetPart",
+    Callback = function(option)
+        if type(option) == "table" then
+            aimbot_target_part = option[1] or "Head"
+        else
+            aimbot_target_part = option
+        end
+    end
+})
+
+RunService.RenderStepped:Connect(function()
+    if not aimbot_enabled then
+        return
+    end
+
+    if not aimbot_target or not is_alive(aimbot_target) then
+        aimbot_target = get_target()
+    end
+
+    if aimbot_target then
+        local part = get_aim_part(aimbot_target)
+
+        if not part or not has_line_of_sight(part) then
+            aimbot_target = get_target()
+        end
+    end
+
+    if aimbot_target then
+        aim_at_target(aimbot_target)
+    end
+end)
+
+VisualsTab:CreateSection("Lighting")
+
+local original_lighting = {
+    Brightness = Lighting.Brightness,
+    ClockTime = Lighting.ClockTime,
+    FogEnd = Lighting.FogEnd,
+    GlobalShadows = Lighting.GlobalShadows,
+    Ambient = Lighting.Ambient,
+    OutdoorAmbient = Lighting.OutdoorAmbient
+}
+
+VisualsTab:CreateToggle({
+    Name = "FullBright",
+    CurrentValue = false,
+    Flag = "FullBright",
+    Callback = function(value)
+        if value then
+            Lighting.Brightness = 2
+            Lighting.ClockTime = 14
+            Lighting.FogEnd = 100000
+            Lighting.GlobalShadows = false
+            Lighting.Ambient = Color3.new(1, 1, 1)
+            Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+        else
+            Lighting.Brightness = original_lighting.Brightness
+            Lighting.ClockTime = original_lighting.ClockTime
+            Lighting.FogEnd = original_lighting.FogEnd
+            Lighting.GlobalShadows = original_lighting.GlobalShadows
+            Lighting.Ambient = original_lighting.Ambient
+            Lighting.OutdoorAmbient = original_lighting.OutdoorAmbient
+        end
+    end
+})
+
+VisualsTab:CreateToggle({
+    Name = "Remove Fog",
+    CurrentValue = false,
+    Flag = "RemoveFog",
+    Callback = function(value)
+        Lighting.FogEnd = value
+            and 100000
+            or original_lighting.FogEnd
+    end
+})
+
+VisualsTab:CreateToggle({
+    Name = "Remove Shadows",
+    CurrentValue = false,
+    Flag = "RemoveShadows",
+    Callback = function(value)
+        Lighting.GlobalShadows = not value
+    end
+})
+
+local crosshair_gui
+
+local function create_crosshair(size)
+    if crosshair_gui then
+        crosshair_gui:Destroy()
+    end
+
+    crosshair_gui = Instance.new("ScreenGui")
+    crosshair_gui.Name = "VORTEXCrosshair"
+    crosshair_gui.ResetOnSpawn = false
+    crosshair_gui.IgnoreGuiInset = true
+    crosshair_gui.Parent = PlayerGui
+
+    local horizontal = Instance.new("Frame")
+    horizontal.AnchorPoint = Vector2.new(0.5, 0.5)
+    horizontal.Position = UDim2.fromScale(0.5, 0.5)
+    horizontal.Size = UDim2.fromOffset(size, 2)
+    horizontal.BorderSizePixel = 0
+    horizontal.Parent = crosshair_gui
+
+    local vertical = Instance.new("Frame")
+    vertical.AnchorPoint = Vector2.new(0.5, 0.5)
+    vertical.Position = UDim2.fromScale(0.5, 0.5)
+    vertical.Size = UDim2.fromOffset(2, size)
+    vertical.BorderSizePixel = 0
+    vertical.Parent = crosshair_gui
+end
+
+VisualsTab:CreateToggle({
+    Name = "Crosshair",
+    CurrentValue = false,
+    Flag = "Crosshair",
+    Callback = function(value)
+        if value then
+            create_crosshair(18)
+        elseif crosshair_gui then
+            crosshair_gui:Destroy()
+            crosshair_gui = nil
+        end
+    end
+})
+
+VisualsTab:CreateSlider({
+    Name = "Crosshair Size",
+    Range = {5, 50},
+    Increment = 1,
+    Suffix = " px",
+    CurrentValue = 18,
+    Flag = "CrosshairSize",
+    Callback = function(value)
+        if crosshair_gui then
+            create_crosshair(value)
+        end
+    end
+})
+
+TeleportTab:CreateSection("Player Teleport")
+
+local selected_player
+local player_names = {}
+
+local function refresh_players()
+    player_names = {}
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            table.insert(player_names, player.Name)
+        end
+    end
+
+    table.sort(player_names)
+end
+
+refresh_players()
+
+local player_dropdown = TeleportTab:CreateDropdown({
+    Name = "Select Player",
+    Options = player_names,
+    CurrentOption = player_names[1] or "",
+    MultipleOptions = false,
+    Flag = "SelectedPlayer",
+    Callback = function(option)
+        if type(option) == "table" then
+            selected_player = option[1]
+        else
+            selected_player = option
+        end
+    end
+})
+
+TeleportTab:CreateButton({
+    Name = "Refresh Players",
+    Callback = function()
+        refresh_players()
+        player_dropdown:Refresh(player_names)
+        notify("VORTEX", "Player list refreshed.", 2)
+    end
+})
+
+TeleportTab:CreateButton({
+    Name = "Teleport To Player",
+    Callback = function()
+        local target = selected_player
+            and Players:FindFirstChild(selected_player)
+
+        local target_root = target
+            and target.Character
+            and target.Character:FindFirstChild("HumanoidRootPart")
+
+        local root = get_root()
+
+        if root and target_root then
+            root.CFrame =
+                target_root.CFrame +
+                Vector3.new(0, 3, 0)
+        end
+    end
+})
+
+TeleportTab:CreateButton({
+    Name = "Teleport To Random Player",
+    Callback = function()
+        local targets = {}
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer
+                and player.Character
+                and player.Character:FindFirstChild("HumanoidRootPart") then
+                table.insert(targets, player)
+            end
+        end
+
+        if #targets == 0 then
+            return
+        end
+
+        local target = targets[math.random(1, #targets)]
+        local root = get_root()
+        local target_root =
+            target.Character:FindFirstChild("HumanoidRootPart")
+
+        if root and target_root then
+            root.CFrame =
+                target_root.CFrame +
+                Vector3.new(0, 3, 0)
+        end
+    end
+})
+
+local saved_positions = {}
+
+TeleportTab:CreateSection("Saved Positions")
+
+for index = 1, 3 do
+    TeleportTab:CreateButton({
+        Name = "Save Position " .. index,
+        Callback = function()
+            local root = get_root()
+
+            if root then
+                saved_positions[index] = root.CFrame
+                notify(
+                    "VORTEX",
+                    "Position " .. index .. " saved.",
+                    2
+                )
+            end
+        end
+    })
+end
+
+for index = 1, 3 do
+    TeleportTab:CreateButton({
+        Name = "Teleport To Position " .. index,
+        Callback = function()
+            local root = get_root()
+
+            if root and saved_positions[index] then
+                root.CFrame = saved_positions[index]
+            end
+        end
+    })
+end
+
+TeleportTab:CreateButton({
+    Name = "Copy Coordinates",
+    Callback = function()
+        local root = get_root()
+
+        if root and setclipboard then
+            local position = root.Position
+
+            setclipboard(string.format(
+                "%.2f, %.2f, %.2f",
+                position.X,
+                position.Y,
+                position.Z
+            ))
+
+            notify("VORTEX", "Coordinates copied.", 2)
+        end
+    end
+})
+
+ServerTab:CreateSection("Server Controls")
+
+ServerTab:CreateButton({
+    Name = "Rejoin Server",
+    Callback = function()
+        TeleportService:TeleportToPlaceInstance(
+            game.PlaceId,
+            game.JobId,
+            LocalPlayer
+        )
+    end
+})
+
+ServerTab:CreateButton({
+    Name = "Copy JobId",
+    Callback = function()
+        if setclipboard then
+            setclipboard(game.JobId)
+            notify("VORTEX", "JobId copied.", 2)
+        end
+    end
+})
+
+ServerTab:CreateButton({
+    Name = "Copy PlaceId",
+    Callback = function()
+        if setclipboard then
+            setclipboard(tostring(game.PlaceId))
+            notify("VORTEX", "PlaceId copied.", 2)
+        end
+    end
+})
+
+ServerTab:CreateButton({
+    Name = "Copy Server Information",
+    Callback = function()
+        if setclipboard then
+            setclipboard(string.format(
+                "PlaceId: %s\nJobId: %s\nPlayers: %d/%d",
+                tostring(game.PlaceId),
+                tostring(game.JobId),
+                #Players:GetPlayers(),
+                Players.MaxPlayers
+            ))
+
+            notify(
+                "VORTEX",
+                "Server information copied.",
+                2
+            )
+        end
+    end
+})
+
+ServerTab:CreateParagraph({
+    Title = "Players",
+    Content =
+        tostring(#Players:GetPlayers()) ..
+        " / " ..
+        tostring(Players.MaxPlayers)
+})
+
+ServerTab:CreateButton({
+    Name = "Server Hop",
+    Callback = function()
+        local success, response = pcall(function()
+            return game:HttpGet(
+                "https://games.roblox.com/v1/games/" ..
+                game.PlaceId ..
+                "/servers/Public?sortOrder=Asc&limit=100"
+            )
+        end)
+
+        if not success then
+            notify(
+                "VORTEX",
+                "Could not retrieve servers.",
+                3
+            )
+            return
+        end
+
+        local data = HttpService:JSONDecode(response)
+        local servers = {}
+
+        for _, server in ipairs(data.data or {}) do
+            if server.id ~= game.JobId
+                and server.playing < server.maxPlayers then
+                table.insert(servers, server)
+            end
+        end
+
+        if #servers == 0 then
+            notify(
+                "VORTEX",
+                "No available server found.",
+                3
+            )
+            return
+        end
+
+        local server =
+            servers[math.random(1, #servers)]
+
+        TeleportService:TeleportToPlaceInstance(
+            game.PlaceId,
+            server.id,
+            LocalPlayer
+        )
+    end
+})
+
+CharacterTab:CreateSection("Character")
+
+CharacterTab:CreateButton({
+    Name = "Respawn",
+    Callback = function()
+        LocalPlayer:LoadCharacter()
+    end
+})
+
+CharacterTab:CreateButton({
+    Name = "Sit",
+    Callback = function()
+        local humanoid = get_humanoid()
+
+        if humanoid then
+            humanoid.Sit = true
+        end
+    end
+})
+
+CharacterTab:CreateSlider({
+    Name = "Gravity",
+    Range = {0, 196},
+    Increment = 1,
+    Suffix = " Gravity",
+    CurrentValue = workspace.Gravity,
+    Flag = "Gravity",
+    Callback = function(value)
+        workspace.Gravity = value
+    end
+})
+
+CharacterTab:CreateButton({
+    Name = "Low Gravity",
+    Callback = function()
+        workspace.Gravity = 50
+    end
+})
+
+CharacterTab:CreateButton({
+    Name = "Moon Gravity",
+    Callback = function()
+        workspace.Gravity = 20
+    end
+})
+
+CharacterTab:CreateButton({
+    Name = "Normal Gravity",
+    Callback = function()
+        workspace.Gravity = original_gravity
+    end
+})
+
+CharacterTab:CreateButton({
+    Name = "Force Jump",
+    Callback = function()
+        local humanoid = get_humanoid()
+
+        if humanoid then
+            humanoid:ChangeState(
+                Enum.HumanoidStateType.Jumping
+            )
+        end
+    end
+})
+
+CharacterTab:CreateButton({
+    Name = "Reset Velocity",
+    Callback = function()
+        local root = get_root()
+
+        if root then
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+})
+
+UtilityTab:CreateSection("Performance")
+
+local fps_value = 0
+local fps_frames = 0
+local fps_timer = os.clock()
+
+RunService.RenderStepped:Connect(function()
+    fps_frames += 1
+
+    local now = os.clock()
+
+    if now - fps_timer >= 1 then
+        fps_value = fps_frames
+        fps_frames = 0
+        fps_timer = now
+    end
+end)
+
+UtilityTab:CreateButton({
+    Name = "Show FPS",
+    Callback = function()
+        notify(
+            "VORTEX FPS",
+            tostring(fps_value) .. " FPS",
+            2
+        )
+    end
+})
+
+UtilityTab:CreateButton({
+    Name = "Show Ping",
+    Callback = function()
+        local success, ping = pcall(function()
+            return Stats.Network.ServerStatsItem[
+                "Data Ping"
+            ]:GetValueString()
+        end)
+
+        if success then
+            notify("VORTEX Ping", ping, 2)
+        else
+            notify("VORTEX Ping", "Unavailable.", 2)
+        end
+    end
+})
+
+UtilityTab:CreateToggle({
+    Name = "Anti-AFK",
+    CurrentValue = false,
+    Flag = "AntiAFK",
+    Callback = function(value)
+        anti_afk = value
+    end
+})
+
+LocalPlayer.Idled:Connect(function()
+    if anti_afk then
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(
+            Vector2.new(
+                workspace.CurrentCamera.ViewportSize.X / 2,
+                workspace.CurrentCamera.ViewportSize.Y / 2
+            )
+        )
+    end
+end)
+
+UtilityTab:CreateSection("Clipboard")
+
+UtilityTab:CreateButton({
+    Name = "Copy Username",
+    Callback = function()
+        if setclipboard then
+            setclipboard(LocalPlayer.Name)
+            notify(
+                "VORTEX",
+                "Username copied.",
+                2
+            )
+        end
+    end
+})
+
+UtilityTab:CreateButton({
+    Name = "Copy Display Name",
+    Callback = function()
+        if setclipboard then
+            setclipboard(LocalPlayer.DisplayName)
+            notify(
+                "VORTEX",
+                "Display name copied.",
+                2
+            )
+        end
+    end
+})
+
+UtilityTab:CreateButton({
+    Name = "Copy UserId",
+    Callback = function()
+        if setclipboard then
+            setclipboard(tostring(LocalPlayer.UserId))
+            notify(
+                "VORTEX",
+                "UserId copied.",
+                2
+            )
+        end
+    end
+})
+
+UtilityTab:CreateButton({
+    Name = "Copy Game Information",
+    Callback = function()
+        if setclipboard then
+            local info = game:GetService(
+                "MarketplaceService"
+            ):GetProductInfo(game.PlaceId)
+
+            setclipboard(string.format(
+                "Game: %s\nPlaceId: %s\nJobId: %s\nUser: %s\nUserId: %s",
+                info.Name,
+                tostring(game.PlaceId),
+                tostring(game.JobId),
+                LocalPlayer.Name,
+                tostring(LocalPlayer.UserId)
+            ))
+
+            notify(
+                "VORTEX",
+                "Game information copied.",
+                2
+            )
+        end
+    end
+})
+
+local hud_gui
+local hud_enabled = false
+
+local function get_ping()
+    local success, ping = pcall(function()
+        return Stats.Network.ServerStatsItem[
+            "Data Ping"
+        ]:GetValueString()
+    end)
+
+    if success then
+        return ping
+    end
+
+    return "N/A"
+end
+
+local function create_hud()
+    if hud_gui then
+        hud_gui:Destroy()
+    end
+
+    hud_gui = Instance.new("ScreenGui")
+    hud_gui.Name = "VORTEXHUD"
+    hud_gui.ResetOnSpawn = false
+    hud_gui.IgnoreGuiInset = true
+    hud_gui.Parent = PlayerGui
+
+    local frame = Instance.new("Frame")
+    frame.Name = "HUD"
+    frame.Position = UDim2.fromOffset(15, 15)
+    frame.Size = UDim2.fromOffset(190, 115)
+    frame.BackgroundTransparency = 0.2
+    frame.BorderSizePixel = 0
+    frame.Parent = hud_gui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 12)
+    corner.Parent = frame
+
+    local title = Instance.new("TextLabel")
+    title.BackgroundTransparency = 1
+    title.Position = UDim2.fromOffset(10, 5)
+    title.Size = UDim2.new(1, -20, 0, 25)
+    title.Text = "VORTEX"
+    title.TextSize = 18
+    title.Font = Enum.Font.GothamBold
+    title.TextColor3 = Color3.new(1, 1, 1)
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = frame
+
+    local info = Instance.new("TextLabel")
+    info.Name = "Info"
+    info.BackgroundTransparency = 1
+    info.Position = UDim2.fromOffset(10, 32)
+    info.Size = UDim2.new(1, -20, 1, -38)
+    info.TextSize = 13
+    info.Font = Enum.Font.Gotham
+    info.TextColor3 = Color3.new(1, 1, 1)
+    info.TextXAlignment = Enum.TextXAlignment.Left
+    info.TextYAlignment = Enum.TextYAlignment.Top
+    info.Parent = frame
+end
+
+UtilityTab:CreateToggle({
+    Name = "VORTEX HUD",
+    CurrentValue = false,
+    Flag = "VortexHUD",
+    Callback = function(value)
+        hud_enabled = value
+
+        if value then
+            create_hud()
+        elseif hud_gui then
+            hud_gui:Destroy()
+            hud_gui = nil
+        end
+    end
+})
+
+RunService.RenderStepped:Connect(function()
+    if not hud_enabled or not hud_gui then
+        return
+    end
+
+    local frame = hud_gui:FindFirstChild("HUD")
+
+    if not frame then
+        return
+    end
+
+    local info = frame:FindFirstChild("Info")
+
+    if not info then
+        return
+    end
+
+    local humanoid = get_humanoid()
+
+    info.Text = string.format(
+        "FPS: %d\nPing: %s\nPlayers: %d/%d\nSpeed: %d\nFly: %s\nAim: %s",
+        fps_value,
+        get_ping(),
+        #Players:GetPlayers(),
+        Players.MaxPlayers,
+        humanoid and math.floor(humanoid.WalkSpeed) or 0,
+        fly_enabled and "ON" or "OFF",
+        aimbot_enabled and "ON" or "OFF"
+    )
+end)
+
+SettingsTab:CreateSection("VORTEX Theme")
+
+local themes = {
+    "Default",
+    "Ocean",
+    "Amethyst",
+    "Serenity",
+    "Bloom",
+    "Light",
+    "AmberGlow",
+    "Green"
+}
+
+SettingsTab:CreateDropdown({
+    Name = "UI Theme",
+    Options = themes,
+    CurrentOption = {"Default"},
+    MultipleOptions = false,
+    Flag = "VortexTheme",
+    Callback = function(options)
+        local selected = options[1]
+
+        if selected then
+            Window.ModifyTheme(selected)
+        end
+    end
+})
+
+SettingsTab:CreateButton({
+    Name = "VORTEX Blue",
+    Callback = function()
+        Window.ModifyTheme({
+            TextColor = Color3.fromRGB(235, 245, 255),
+            Background = Color3.fromRGB(10, 18, 30),
+            Topbar = Color3.fromRGB(15, 30, 48),
+            Shadow = Color3.fromRGB(5, 10, 18),
+            NotificationBackground = Color3.fromRGB(15, 30, 48),
+            NotificationActionsBackground = Color3.fromRGB(40, 90, 150),
+            TabBackground = Color3.fromRGB(25, 55, 85),
+            TabStroke = Color3.fromRGB(45, 90, 135),
+            TabBackgroundSelected = Color3.fromRGB(60, 130, 200),
+            TabTextColor = Color3.fromRGB(220, 235, 250),
+            SelectedTabTextColor = Color3.fromRGB(255, 255, 255),
+            ElementBackground = Color3.fromRGB(18, 30, 45),
+            ElementBackgroundHover = Color3.fromRGB(25, 42, 62),
+            SecondaryElementBackground = Color3.fromRGB(12, 22, 35),
+            ElementStroke = Color3.fromRGB(35, 65, 95),
+            SecondaryElementStroke = Color3.fromRGB(30, 50, 75),
+            SliderBackground = Color3.fromRGB(40, 100, 160),
+            SliderProgress = Color3.fromRGB(70, 150, 220),
+            SliderStroke = Color3.fromRGB(80, 165, 235)
+        })
+
+        notify("VORTEX", "Blue theme applied.", 2)
+    end
+})
+
+SettingsTab:CreateButton({
+    Name = "VORTEX Purple",
+    Callback = function()
+        Window.ModifyTheme({
+            TextColor = Color3.fromRGB(245, 240, 255),
+            Background = Color3.fromRGB(20, 12, 30),
+            Topbar = Color3.fromRGB(35, 20, 50),
+            Shadow = Color3.fromRGB(10, 5, 18),
+            NotificationBackground = Color3.fromRGB(30, 15, 45),
+            NotificationActionsBackground = Color3.fromRGB(100, 50, 160),
+            TabBackground = Color3.fromRGB(55, 30, 80),
+            TabStroke = Color3.fromRGB(90, 50, 125),
+            TabBackgroundSelected = Color3.fromRGB(135, 75, 190),
+            TabTextColor = Color3.fromRGB(235, 220, 250),
+            SelectedTabTextColor = Color3.fromRGB(255, 255, 255),
+            ElementBackground = Color3.fromRGB(32, 20, 45),
+            ElementBackgroundHover = Color3.fromRGB(45, 28, 62),
+            SecondaryElementBackground = Color3.fromRGB(22, 14, 32),
+            ElementStroke = Color3.fromRGB(65, 40, 85),
+            SecondaryElementStroke = Color3.fromRGB(50, 30, 70),
+            SliderBackground = Color3.fromRGB(95, 50, 145),
+            SliderProgress = Color3.fromRGB(155, 85, 220),
+            SliderStroke = Color3.fromRGB(175, 100, 240)
+        })
+
+        notify("VORTEX", "Purple theme applied.", 2)
+    end
+})
+
+SettingsTab:CreateButton({
+    Name = "VORTEX Red",
+    Callback = function()
+        Window.ModifyTheme({
+            TextColor = Color3.fromRGB(255, 240, 240),
+            Background = Color3.fromRGB(30, 12, 12),
+            Topbar = Color3.fromRGB(48, 18, 18),
+            Shadow = Color3.fromRGB(15, 5, 5),
+            NotificationBackground = Color3.fromRGB(45, 15, 15),
+            NotificationActionsBackground = Color3.fromRGB(150, 45, 45),
+            TabBackground = Color3.fromRGB(80, 25, 25),
+            TabStroke = Color3.fromRGB(125, 45, 45),
+            TabBackgroundSelected = Color3.fromRGB(190, 60, 60),
+            TabTextColor = Color3.fromRGB(250, 225, 225),
+            SelectedTabTextColor = Color3.fromRGB(255, 255, 255),
+            ElementBackground = Color3.fromRGB(45, 20, 20),
+            ElementBackgroundHover = Color3.fromRGB(60, 25, 25),
+            SecondaryElementBackground = Color3.fromRGB(30, 14, 14),
+            ElementStroke = Color3.fromRGB(85, 35, 35),
+            SecondaryElementStroke = Color3.fromRGB(65, 25, 25),
+            SliderBackground = Color3.fromRGB(145, 45, 45),
+            SliderProgress = Color3.fromRGB(220, 70, 70),
+            SliderStroke = Color3.fromRGB(240, 85, 85)
+        })
+
+        notify("VORTEX", "Red theme applied.", 2)
+    end
+})
+
+SettingsTab:CreateButton({
+    Name = "VORTEX Green",
+    Callback = function()
+        Window.ModifyTheme("Green")
+        notify("VORTEX", "Green theme applied.", 2)
+    end
+})
+
+SettingsTab:CreateSection("Mobile")
+
+SettingsTab:CreateParagraph({
+    Title = "Fly Controls",
+    Content = is_mobile
+        and "Mobile detected. Use the joystick to move and UP/DOWN while Fly is enabled."
+        or "PC detected. Use WASD, Space and Ctrl while Fly is enabled."
+})
+
+SettingsTab:CreateSection("Interface")
+
+SettingsTab:CreateButton({
+    Name = "Unload VORTEX",
+    Callback = function()
+        animation_running = false
+        aimbot_enabled = false
+        aimbot_target = nil
+
+        if text_added_connection then
+            text_added_connection:Disconnect()
+            text_added_connection = nil
+        end
+
+        stop_fly()
+
+        if mobile_gui then
+            mobile_gui:Destroy()
+            mobile_gui = nil
+        end
+
+        if crosshair_gui then
+            crosshair_gui:Destroy()
+            crosshair_gui = nil
+        end
+
+        if hud_gui then
+            hud_gui:Destroy()
+            hud_gui = nil
+        end
+
+        if aimbot_fov_gui then
+            aimbot_fov_gui:Destroy()
+            aimbot_fov_gui = nil
+        end
+
+        for player in pairs(esp_objects) do
+            remove_esp(player)
+        end
+
+        workspace.Gravity = original_gravity
+
+        Rayfield:Destroy()
+    end
+})
+
+Players.PlayerAdded:Connect(function(player)
+    refresh_players()
+
+    player.CharacterAdded:Connect(function()
+        task.wait(1)
+
+        if esp_enabled then
+            create_esp(player)
+        end
+    end)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+    remove_esp(player)
+
+    if aimbot_target == player then
+        aimbot_target = nil
+    end
+
+    refresh_players()
+end)
+
+for _, player in ipairs(Players:GetPlayers()) do
+    if player ~= LocalPlayer then
+        player.CharacterAdded:Connect(function()
+            task.wait(1)
+
+            if esp_enabled then
+                create_esp(player)
+            end
+        end)
+    end
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+    task.wait(0.5)
+
+    if fly_enabled then
+        start_fly()
+    end
+
+    apply_movement()
+
+    fly_up = false
+    fly_down = false
+    aimbot_target = nil
+
+    if mobile_gui then
+        mobile_gui.Enabled = false
+    end
+
+    if esp_enabled then
+        task.wait(0.5)
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                create_esp(player)
+            end
+        end
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    if esp_enabled then
+        update_esp()
+    end
+end)
+
+task.spawn(function()
+    while animation_running do
+        scan_text_objects()
+        task.wait(2)
+    end
+end)
+
+notify(
+    "VORTEX",
+    "Control Beyond Limits — loaded.",
+    4
+)
